@@ -10,18 +10,22 @@ from main import add_space_around_cjk, app
 client = TestClient(app)
 
 
-# ---- 核心逻辑 ----
+# ---- 核心逻辑：中文字之间恰好一个空格，不产生双空格/首尾空格 ----
 def test_pure_english_unchanged():
     assert add_space_around_cjk("hello world") == "hello world"
 
 
-def test_single_chinese_char():
-    assert add_space_around_cjk("中") == " 中 "
+def test_lone_chinese_char_unchanged():
+    # 独立中文字，两侧无相邻字符，不加空格
+    assert add_space_around_cjk("中") == "中"
+
+
+def test_two_chinese_single_space():
+    assert add_space_around_cjk("你好") == "你 好"
 
 
 def test_mixed():
-    # 每个中文字两侧都加空格，相邻中文之间会产生两个空格
-    assert add_space_around_cjk("你好world") == " 你  好 world"
+    assert add_space_around_cjk("你好world") == "你 好 world"
 
 
 def test_english_between_chinese():
@@ -32,8 +36,33 @@ def test_empty():
     assert add_space_around_cjk("") == ""
 
 
-def test_digits_and_punct_unchanged():
-    assert add_space_around_cjk("价格99元!") == " 价  格 99 元 !"
+def test_digits_and_punct():
+    assert add_space_around_cjk("价格99元!") == "价 格 99 元 !"
+
+
+def test_no_double_space_between_chinese():
+    # 关键回归点：相邻中文之间只能有 1 个空格
+    result = add_space_around_cjk("好好好")
+    assert result == "好 好 好"
+    assert "  " not in result
+
+
+def test_existing_english_spacing_preserved():
+    # 不改动英文内部已有空格
+    assert add_space_around_cjk("foo  bar 中") == "foo  bar 中"
+
+
+def test_no_leading_or_trailing_space():
+    out = add_space_around_cjk("好abc好")
+    assert out == "好 abc 好"
+    assert out == out.strip()
+
+
+def test_reviewer_example():
+    # 来自评审反馈的真实样例
+    src = "好adsf asdf12 a!你a aa好好! !好2 好好好world好"
+    expected = "好 adsf asdf12 a! 你 a aa 好 好 ! ! 好 2 好 好 好 world 好"
+    assert add_space_around_cjk(src) == expected
 
 
 # ---- 鉴权 ----
@@ -41,14 +70,14 @@ def test_no_key_required_when_unset(monkeypatch):
     monkeypatch.setattr(main, "API_KEY", None)
     resp = client.post("/space", json={"text": "你好"})
     assert resp.status_code == 200
-    assert resp.json() == {"result": " 你  好 "}
+    assert resp.json() == {"result": "你 好"}
 
 
 def test_valid_key_accepted(monkeypatch):
     monkeypatch.setattr(main, "API_KEY", "secret")
-    resp = client.post("/space", json={"text": "中"}, headers={"X-API-Key": "secret"})
+    resp = client.post("/space", json={"text": "a中b"}, headers={"X-API-Key": "secret"})
     assert resp.status_code == 200
-    assert resp.json() == {"result": " 中 "}
+    assert resp.json() == {"result": "a 中 b"}
 
 
 def test_invalid_key_rejected(monkeypatch):
